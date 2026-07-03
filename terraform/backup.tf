@@ -67,7 +67,11 @@ module "backup_instance_adls" {
   storage_account_id = module.sa[local.backup_sa_key].id
   backup_policy_id   = module.backup_policy.id
 
-  storage_account_container_names = local.backup_container_names
+  # Container names come from the filesystem module's resource-derived output,
+  # so the backup instance implicitly depends on SA 02's containers existing
+  # before Azure Backup validates them (else it fails with
+  # UserErrorIncorrectContainersSelectedForOperation, "0 of 3 containers found").
+  storage_account_container_names = module.adls_filesystem[local.backup_sa_key].container_names
 
   depends_on = [azurerm_role_assignment.backup_vault_sa_contributor]
 }

@@ -298,12 +298,4 @@ locals {
   backup_sa_key = one([
     for k, v in local.storage_map : k if !try(v.sftp_enabled, false)
   ])
-
-  # ---------------------------------------------------------------------------
-  # backup_container_names: every container on the backup SA (silver, gold,
-  # deadletter) to include in the backup instance.
-  # ---------------------------------------------------------------------------
-  backup_container_names = [
-    for c in local.storage_map[local.backup_sa_key].containers : c.container_name
-  ]
 }
