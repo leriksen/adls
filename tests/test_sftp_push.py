@@ -11,7 +11,7 @@ can also delete files from directories they own — POSIX does not separate
 "create here" from "delete here".
 """
 import io
-from conftest import assert_sftp_denied
+from conftest import assert_sftp_denied, SFTP_HOME
 
 
 # ── ALLOW: list and navigate down ────────────────────────────────────────────
@@ -26,10 +26,11 @@ def test_list_scratch_dir(sftp_push_client, sftp_push_artifacts):
     assert isinstance(entries, list)
 
 
-def test_create_subdir_and_traverse(sftp_push_client, sftp_push_artifacts):
-    path = f"{sftp_push_artifacts['scratch_dir']}/push-nested"
-    sftp_push_client.mkdir(path)
-    entries = sftp_push_client.listdir(path)
+def test_create_subdir_and_traverse(sftp_push_client, sftp_push_artifacts, landing_cleanup):
+    rel = f"{sftp_push_artifacts['scratch_dir']}/push-nested"
+    sftp_push_client.mkdir(rel)
+    landing_cleanup.append(("dir", f"{SFTP_HOME}/{rel}"))
+    entries = sftp_push_client.listdir(rel)
     assert isinstance(entries, list)
 
 
@@ -43,18 +44,20 @@ def test_read_seed_file(sftp_push_client, sftp_push_artifacts):
 
 # ── ALLOW: write ─────────────────────────────────────────────────────────────
 
-def test_upload_file(sftp_push_client, sftp_push_artifacts):
-    path = f"{sftp_push_artifacts['scratch_dir']}/push-upload.txt"
-    sftp_push_client.putfo(io.BytesIO(b"push data"), path)
+def test_upload_file(sftp_push_client, sftp_push_artifacts, landing_cleanup):
+    rel = f"{sftp_push_artifacts['scratch_dir']}/push-upload.txt"
+    sftp_push_client.putfo(io.BytesIO(b"push data"), rel)
+    landing_cleanup.append(("file", f"{SFTP_HOME}/{rel}"))
     buf = io.BytesIO()
-    sftp_push_client.getfo(path, buf)
+    sftp_push_client.getfo(rel, buf)
     assert buf.getvalue() == b"push data"
 
 
-def test_create_subdir(sftp_push_client, sftp_push_artifacts):
-    path = f"{sftp_push_artifacts['scratch_dir']}/push-subdir"
-    sftp_push_client.mkdir(path)
-    assert sftp_push_client.stat(path) is not None
+def test_create_subdir(sftp_push_client, sftp_push_artifacts, landing_cleanup):
+    rel = f"{sftp_push_artifacts['scratch_dir']}/push-subdir"
+    sftp_push_client.mkdir(rel)
+    landing_cleanup.append(("dir", f"{SFTP_HOME}/{rel}"))
+    assert sftp_push_client.stat(rel) is not None
 
 
 # ── DENY: navigate up ────────────────────────────────────────────────────────

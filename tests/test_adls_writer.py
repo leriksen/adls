@@ -48,11 +48,11 @@ def test_create_and_delete_file(writer_client, writer_artifacts):
     assert not fc.exists()
 
 
-def test_create_subdir(writer_client, writer_artifacts):
-    dc = writer_client.get_file_system_client("landing").get_directory_client(
-        f"{writer_artifacts['scratch_dir']}/subdir"
-    )
+def test_create_subdir(writer_client, writer_artifacts, landing_cleanup):
+    subdir = f"{writer_artifacts['scratch_dir']}/subdir"
+    dc = writer_client.get_file_system_client("landing").get_directory_client(subdir)
     dc.create_directory()
+    landing_cleanup.append(("dir", subdir))
     assert dc.exists()
 
 
