@@ -27,12 +27,16 @@ terraform {
     # }
   }
 
-  backend "local" {
-    path = "./terraform.tfstate"
-  }
-
-  # cloud {
-  #   organization = "leriksen-experiment"
-  #   hostname     = "app.terraform.io"
+  # backend "local" {
+  #   path = "./terraform.tfstate"
   # }
+
+  cloud {
+    organization = "leif-lab3"
+    hostname     = "app.terraform.io"
+
+    workspaces {
+      name = "adls"
+    }
+  }
 }

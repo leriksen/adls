@@ -2,7 +2,8 @@
 # Storage accounts
 # ---------------------------------------------------------------------------
 module "sa" {
-  source   = "../modules/storage_account"
+  source   = "localterraform.com/leif-lab3/terraform-azurerm-storage-account/azurerm"
+  version  = "0.1.0"
   for_each = local.storage_map
 
   resource_group_name = azurerm_resource_group.arg.name
@@ -16,7 +17,8 @@ module "sa" {
 # ADLS Gen2 filesystems and paths
 # ---------------------------------------------------------------------------
 module "adls_filesystem" {
-  source   = "../modules/adls_filesystem"
+  source   = "localterraform.com/leif-lab3/terraform-azurerm-adls-filesystem/azurerm"
+  version  = "0.1.0"
   for_each = local.storage_map
 
   storage_account_id = module.sa[each.key].id
@@ -34,7 +36,8 @@ module "adls_filesystem" {
 # Storage queues
 # ---------------------------------------------------------------------------
 module "sa_queue" {
-  source   = "../modules/sa_queue"
+  source   = "localterraform.com/leif-lab3/terraform-azurerm-sa-queue/azurerm"
+  version  = "0.1.0"
   for_each = local.queue_map
 
   storage_account_id = module.sa[each.value.sa_key].id
@@ -104,7 +107,8 @@ resource "azurerm_role_assignment" "adls_writer_sa_reader" {
 # Private endpoint connection — approve
 # ---------------------------------------------------------------------------
 module "pep_approve" {
-  source   = "../modules/pep-approve"
+  source   = "localterraform.com/leif-lab3/terraform-azurerm-pep-approve/azurerm"
+  version  = "0.1.0"
   for_each = local.pep_approve_map
 
   pep_name    = each.value.pep_connection.pep_name
@@ -115,7 +119,8 @@ module "pep_approve" {
 # Private endpoint connection — deny
 # ---------------------------------------------------------------------------
 module "pep_deny" {
-  source   = "../modules/pep-deny"
+  source   = "localterraform.com/leif-lab3/terraform-azurerm-pep-deny/azurerm"
+  version  = "0.1.0"
   for_each = local.pep_deny_map
 
   pep_name       = each.value.pep_connection.pep_name

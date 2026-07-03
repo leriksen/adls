@@ -284,4 +284,26 @@ locals {
     ]
     if try(s.sftp_enabled, false) && length(try(s.sftp_users, [])) > 0
   }
+
+  # ---------------------------------------------------------------------------
+  # backup_sa_key: the single storage account protected by Azure Backup.
+  #
+  # Selected dynamically as the SA that is NOT SFTP-enabled — i.e. sftp_enabled
+  # is either absent from the storage entry or explicitly set to false. one()
+  # enforces that exactly one such SA exists (errors otherwise).
+  #
+  # Used by:
+  #   - backup.tf (backup vault name, policy, backup instance, RBAC scope)
+  # ---------------------------------------------------------------------------
+  backup_sa_key = one([
+    for k, v in local.storage_map : k if !try(v.sftp_enabled, false)
+  ])
+
+  # ---------------------------------------------------------------------------
+  # backup_container_names: every container on the backup SA (silver, gold,
+  # deadletter) to include in the backup instance.
+  # ---------------------------------------------------------------------------
+  backup_container_names = [
+    for c in local.storage_map[local.backup_sa_key].containers : c.container_name
+  ]
 }

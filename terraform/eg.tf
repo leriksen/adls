@@ -22,7 +22,8 @@ resource "azapi_update_resource" "system_topic_identity" {
 # (sa_with_managed_identity). Skipped if identity is not yet enabled.
 # ---------------------------------------------------------------------------
 module "eg_subscription" {
-  source   = "../modules/eg_subscription"
+  source   = "localterraform.com/leif-lab3/terraform-azurerm-eg-subscription/azurerm"
+  version  = "0.1.0"
   for_each = local.sa_with_managed_identity
 
   storage_account_id   = module.sa[each.key].id
