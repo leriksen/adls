@@ -44,7 +44,7 @@ resource "azurerm_role_assignment" "backup_vault_sa_contributor" {
 # ---------------------------------------------------------------------------
 module "backup_policy" {
   source  = "localterraform.com/leif-lab3/terraform-azurerm-backup-vault-policy/azurerm"
-  version = "0.2.0"
+  version = "0.2.1"
 
   name            = "${azurerm_resource_group.arg.name}dl${local.backup_sa_key}-policy"
   vault_id        = module.backup_vault.id

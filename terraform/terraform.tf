@@ -31,12 +31,12 @@ terraform {
   #   path = "./terraform.tfstate"
   # }
 
-  cloud {
+  backend "remote" {
     organization = "leif-lab3"
     hostname     = "app.terraform.io"
 
     workspaces {
-      name = "adls"
+      prefix = "adls-"
     }
   }
 }
