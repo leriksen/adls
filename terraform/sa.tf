@@ -18,7 +18,7 @@ module "sa" {
 # ---------------------------------------------------------------------------
 module "adls_filesystem" {
   source   = "localterraform.com/leif-lab3/terraform-azurerm-adls-filesystem/azurerm"
-  version  = "0.2.0"
+  version  = "0.2.1"
   for_each = local.storage_map
 
   storage_account_id = module.sa[each.key].id
