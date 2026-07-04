@@ -1,161 +1,257 @@
-# ADLS Gen2 Terraform
+# ADLS Gen2 Data Platform
 
-Provisions two Azure Data Lake Storage Gen2 storage accounts with customer-managed encryption (CMK) via Azure Key Vault, Event Grid subscriptions, and supporting infrastructure.
+Terraform for an Azure **Data Lake Storage Gen2** platform: two ADLS Gen2 storage
+accounts, an Event Grid blob-event pipeline, SFTP local users with POSIX-ACL
+scoping, Data Protection backup, and an SFTP-toggle automation runbook — driven
+entirely from a data-shaped `var.storage` definition and deployed through **HCP
+Terraform** with per-environment context modules.
 
-## What this deploys
+![Architecture](docs/images/architecture.svg)
 
-| Resource | Name(s) | Notes |
-|----------|---------|-------|
-| Resource groups | `arg`, `prg`, `nrg` | Storage, postgres (future), networking (future) |
-| Storage accounts | `argdl01`, `argdl02` | StorageV2, HNS enabled, shared access key disabled |
-| Key Vault | `leiftdpakv` | RBAC-enabled, purge-protected, 7-day soft-delete |
-| CMK keys | `tftest-cmk-key-01`, `tftest-cmk-key-02` | RSA-2048, 90-day auto-rotation, one per SA |
-| User-assigned identities | `tftest-umi-01`, `tftest-umi-02` | One per SA, used to access CMK |
-| Filesystems (argdl01) | `landing`, `reference`, `staging`, `deadletter` | ADLS Gen2 containers |
-| Filesystems (argdl02) | `silver`, `gold`, `deadletter` | ADLS Gen2 containers |
-| Queues (argdl01) | `raw-events`, `deadletter` | EG delivery + dead-letter inspection |
-| Queues (argdl02) | `curated-events`, `deadletter` | EG delivery + dead-letter inspection |
-| Event Grid subscriptions | `01-events`, `02-events` | BlobCreated → storage queue, per SA |
+---
 
-All resources are tagged via `module.environment.tags` (project, cost centre, subscription context, environment).
+## Contents
 
-### Event Grid filters
+- [Overview](#overview)
+- [What gets deployed](#what-gets-deployed)
+- [Event Grid pipeline](#event-grid-pipeline)
+- [Access model (SFTP + POSIX ACL)](#access-model-sftp--posix-acl)
+- [Modules](#modules)
+- [Backend & credentials](#backend--credentials)
+- [Running Terraform](#running-terraform)
+- [Tests](#tests)
+- [`eventgrid/` driver scripts](#eventgrid-driver-scripts)
+- [Teardown](#teardown)
+- [Repository layout](#repository-layout)
 
-| SA | Queue | Subject filter | Extension filter |
-|----|-------|---------------|-----------------|
-| argdl01 | `raw-events` | `landing` container only | `.parquet`, `.csv`, `.json` |
-| argdl02 | `curated-events` | `silver` container only | `.parquet` |
+---
 
-## Prerequisites
+## Overview
 
-- Terraform `~>1.0`
-- Azure CLI or a service principal with sufficient permissions
-- The following dotfiles in `terraform/` (not committed):
+The root config in `terraform/` is a thin orchestrator. Almost every resource
+comes from a **published registry module** (`localterraform.com/leif-lab3/terraform-azurerm-*`),
+and the shape of the deployment — how many storage accounts, their containers,
+directory paths, queues and SFTP users — is data, defined in
+`terraform/vars.auto.tfvars.json` (`var.storage`).
 
+Environment- and subscription-specific decisions (tags, backup retention,
+soft-delete, whether automation deploys) live in **in-tree context modules** and
+are looked up per environment, so the root never hard-codes `var.environment ==`
+checks.
+
+> **Not currently provisioned:** `kv.tf`, `vnet.tf` and `access.tf` are
+> placeholders — there is no Key Vault / customer-managed-key or virtual network
+> in the current deployment. Storage uses Microsoft-managed keys with
+> `shared_access_key_enabled = false` and OAuth-only data-plane access.
+
+---
+
+## What gets deployed
+
+Names are derived: the resource group is `${project}arg` (→ `adlsarg`), storage
+accounts are `${rg}dl${sequence_no}` (→ `adlsargdl01`, `adlsargdl02`), identities
+`tftest-umi-${sequence_no}`, and the backup vault `${rg}bv`.
+
+| Area | Resources |
+|------|-----------|
+| **Resource group** | `adlsarg` (australiasoutheast) + Reader role assignments for the ADLS reader/writer SPs |
+| **Storage accounts** | `adlsargdl01` (SFTP enabled) and `adlsargdl02` — StorageV2, HNS/ADLS Gen2, LRS, `shared_access_key_enabled = false`, `default_to_oauth_authentication = true`, each with a user-assigned identity |
+| **Filesystems — dl01** | `landing`, `reference`, `staging`, `deadletter` |
+| **Filesystems — dl02** | `silver`, `gold`, `deadletter` |
+| **Paths (dl01)** | `dev01`, `dev01/inbound`, `dev01/inbound/sterling` with POSIX ACLs (SFTP home) |
+| **Queues** | dl01: `raw-events` + `deadletter`; dl02: `curated-events` + `deadletter` |
+| **SFTP local users (dl01)** | `sftpuser0` (push) and `sftpuser1` (pull) |
+| **Event Grid** | Per-SA system-topic subscription: `BlobCreated` → event queue, with subject/advanced filters and blob dead-lettering |
+| **Automation** | `adlsargaa` automation account + `<sa>_sftp_toggle` PowerShell runbook — **lower environments only** |
+| **Backup** | Data Protection vault `adlsargbv` + `adlsBlobServices` policy + backup instance protecting the non-SFTP account (`adlsargdl02`) |
+| **RBAC** | Blob Data Owner (Terraform SP), Queue Data Message Sender (Event Grid identity), Storage Account Backup Contributor (vault identity), Storage Account Contributor (automation identity), plus optional Snowflake / integration / notification SP grants |
+
+A `time_sleep.rbac_wait` gates filesystem/path creation until storage role
+assignments have propagated (avoids 403s on ACL operations).
+
+---
+
+## Event Grid pipeline
+
+![Event Grid pipeline](docs/images/event-flow.svg)
+
+Each storage account has an Event Grid **system topic** (discovered at plan time
+via `azapi`). The `eg-subscription` module wires `BlobCreated` events to the
+account's event queue (`raw-events` / `curated-events`) with:
+
+- **subject / advanced filters** (e.g. container prefix and file extension),
+- a **retry policy**, and
+- **dead-lettering** to the account's `deadletter` filesystem on delivery failure.
+
+Subscription creation is gated until the system topic's managed identity is
+active (a two-pass discovery in `locals.tf`), and that identity is granted
+**Storage Queue Data Message Sender** on the target queue.
+
+---
+
+## Access model (SFTP + POSIX ACL)
+
+![Access model](docs/images/access-model.svg)
+
+`adlsargdl01` exposes SFTP with two local users homed at
+`landing/dev01/inbound/sterling`, scoped purely by POSIX ACLs:
+
+- **`sftpuser0` (push)** — create/write, and (as POSIX owner of what it creates)
+  delete its own files; cannot delete its home directory or navigate above it.
+- **`sftpuser1` (pull)** — read/list only via the `other r-x` ACL; no
+  upload/mkdir/delete.
+
+The same directory tree is exercised by two DataLake service principals (writer
+with `rwx` in `inbound`/`sterling`, reader with read/list only). All of this is
+verified against a live deployment by the [test suite](#tests).
+
+---
+
+## Modules
+
+**Published** (private registry `leif-lab3`, consumed via `localterraform.com`):
+
+| Module | Purpose |
+|--------|---------|
+| `terraform-azurerm-storage-account` | StorageV2 + HNS + user-assigned identity |
+| `terraform-azurerm-adls-filesystem` | Gen2 filesystems + directory paths + ACLs (recursive delete on destroy) |
+| `terraform-azurerm-sa-queue` | Storage queue |
+| `terraform-azurerm-eg-subscription` | Event Grid system-topic subscription |
+| `terraform-azurerm-sftp-local-users` | SFTP local users + ACL authorization |
+| `terraform-azurerm-pep-approve` / `-pep-deny` | Private-endpoint connection placeholders |
+| `terraform-azurerm-backup-vault` | Data Protection backup vault |
+| `terraform-azurerm-backup-vault-policy` | Backup policy (`blobServices` or `adlsBlobServices`) |
+| `terraform-azurerm-backup-vault-instance-adls` | ADLS Gen2 backup instance |
+
+**In-tree context modules** (`terraform/modules/context/`):
+
+| Module | Provides |
+|--------|----------|
+| `globals` | `location`, `project`, `tags`, `rbac_propagation_sleep`, ADLS ACL group object IDs |
+| `environment` | per-env maps + outputs: `tags`, `backup_soft_delete_enabled`, `automation_enabled`, `backup_retention_duration` |
+| `subscription` | subscription context (`NP` = non-production) |
+
+Add per-environment behaviour by extending the `environment` module's maps and
+referencing `module.environment.*` — not with inline conditionals in the root.
+
+---
+
+## Backend & credentials
+
+State and runs live in **HCP Terraform** (org `leif-lab3`) using the `remote`
+backend with a workspace **prefix**:
+
+```hcl
+backend "remote" {
+  organization = "leif-lab3"
+  hostname     = "app.terraform.io"
+  workspaces { prefix = "adls-" }
+}
 ```
-.client_id_dev
-.key_dev
-.subscription_id
-.tenant_id
-.pat
-```
 
-Source credentials before running any Terraform command:
+The CLI workspace name selects the HCP workspace: `dev` → **`adls-dev`**.
 
-```bash
-source terraform/env-dev.sh
-```
+- **Remote runs** get Azure credentials and the `environment` variable from the
+  org-level **`azure` variable set** (auto-attached to every workspace). Local
+  `TF_VAR_*` / `ARM_*` are *not* forwarded to remote runs.
+- **Local tooling** (tests, `eventgrid/`, `az`) reads dotfiles via
+  `source terraform/env-dev.sh`. Required git-ignored files in `terraform/`:
+  `.client_id_dev`, `.key_dev`, `.subscription_id`, `.tenant_id`, `.pat`.
 
-## Running
+HCP auth for the CLI comes from `~/.terraform.d/credentials.tfrc.json`
+(`terraform login`).
 
-All commands must be run from the `terraform/` directory.
+---
+
+## Running Terraform
 
 ```bash
 cd terraform
-source env-dev.sh
+export TF_WORKSPACE=dev          # → HCP workspace adls-dev
 
-terraform init
+terraform init                   # connect to HCP, install modules & providers
 terraform validate
 terraform fmt -check -recursive
 
-terraform plan -out=tfplan
-terraform apply tfplan
+terraform plan                   # remote plan — run URL printed at the top
+terraform apply -auto-approve    # remote apply
 ```
 
-To target a single resource:
+Every plan/apply prints a run URL
+(`https://app.terraform.io/app/leif-lab3/adls-dev/runs/run-...`) — open it to
+watch or review the run.
+
+---
+
+## Tests
+
+`tests/` contains a **pytest** suite that asserts real POSIX-ACL and SFTP
+behaviour against a **live** environment (it does not mock Azure):
+
+| File | Validates |
+|------|-----------|
+| `test_adls_writer.py` | writer SP allow/deny across the `landing` hierarchy |
+| `test_adls_reader.py` | reader SP read/list, and denied writes / cross-container listing |
+| `test_sftp_push.py` | `sftpuser0` upload/create/delete-own, denied rmdir / navigate-up |
+| `test_sftp_pull.py` | `sftpuser1` read/download, denied upload/mkdir/delete |
+
+Fixtures create a per-run scratch dir + seed file and **clean up exactly what
+they create** (in reverse order, via an admin client) so a run leaves no residue.
 
 ```bash
-terraform plan -target=module.sa
-terraform apply -target=azurerm_key_vault.kv -auto-approve
+source terraform/env-dev.sh
+bash tests/run_tests.sh          # POSIX + SFTP suites in parallel; writes report.md
 ```
 
-## Module structure
+The runner provisions a venv from `tests/requirements.txt` and reads extra
+credentials (reader/writer SP secrets, SFTP keys) via `tests/env-test.sh`.
 
-```
-terraform/                  # root — run all tf commands here
-modules/
-  storage_account/          # StorageV2 + HNS + CMK + UMI
-  adls_filesystem/          # Gen2 containers and directory paths
-  sa_queue/                 # Storage queues
-  eg_subscription/          # Event Grid system topic subscription
-  pep-approve/              # Private endpoint approval
-  pep-deny/                 # Private endpoint denial
-  context/
-    globals/                # Shared config: location, tags
-    environment/            # Environment-specific tags (dev/sit/uat/prd)
-    subscription/           # Subscription context (NP = non-production)
-```
+---
 
-## Event Grid driver scripts
+## `eventgrid/` driver scripts
 
-The `eventgrid/` directory contains three Node.js scripts for testing the Event Grid pipeline end-to-end. Auth uses the same `ARM_*` env vars as Terraform — source `terraform/env-dev.sh` first.
-
-### producer.js
-
-Uploads `.parquet` files to the `landing` container on `argdl01` and the `silver` container on `argdl02` at ~15/min with jitter. These are the only containers that pass the Event Grid subject filters.
+Node.js scripts to exercise the pipeline end-to-end (auth via the same `ARM_*`
+env vars — `source terraform/env-dev.sh` first):
 
 ```bash
-cd eventgrid
-node producer.js
+cd eventgrid && npm install
+node producer.js   # upload blobs to landing / silver (fires BlobCreated)
+node consumer.js   # poll raw-events / curated-events, then delete the blob
+node cleanup.js    # recursively delete all blob content (run before destroy)
 ```
 
-### consumer.js
+---
 
-Polls `raw-events` (argdl01) and `curated-events` (argdl02) for `BlobCreated` events, waits ~2s, then deletes the blob. Runs at ~12/min average.
+## Teardown
 
-```bash
-cd eventgrid
-node consumer.js
+`terraform destroy -auto-approve` is designed to be **one-shot in lower
+environments**:
+
+- `adls-filesystem` **recursively deletes directory contents on destroy** (via
+  the ADLS REST API using the `ARM_*` service-principal credentials in the run
+  environment), so non-empty directories don't 409.
+- The backup vault's **soft-delete is off outside `prd`**
+  (`module.environment.backup_soft_delete_enabled`), so deleted backup instances
+  don't pin the policy/vault.
+
+In `prd`, soft-delete is on: a destroy requires disabling vault soft-delete and
+removing the (soft-)deleted backup instance before the policy/vault will delete.
+
+---
+
+## Repository layout
+
+```
+adls/
+├── terraform/                 # root config — run all terraform here
+│   ├── *.tf                   # rg, sa, sftp, eg, automation, backup, context, locals, ...
+│   ├── vars.auto.tfvars.json  # var.storage — the data-driven deployment shape
+│   └── modules/context/       # in-tree globals / environment / subscription
+├── tests/                     # live pytest ACL + SFTP suites (+ run_tests.sh)
+├── eventgrid/                 # Node.js producer / consumer / cleanup
+├── docs/images/               # architecture / event-flow / access-model SVGs
+└── CLAUDE.md                  # guidance for Claude Code
 ```
 
-### cleanup.js
-
-Recursively deletes all **files** (not directories) from all filesystems across both storage accounts. Safe to run at any point — skips missing accounts or filesystems. Run before `terraform destroy` to avoid 409 errors.
-
-```bash
-cd eventgrid
-node cleanup.js
-```
-
-## Destroying and re-deploying
-
-### Pre-destroy cleanup
-
-Before running `terraform destroy`, delete all blob content to avoid 409 errors:
-
-```bash
-cd eventgrid && node cleanup.js
-```
-
-### Key Vault soft-delete
-
-The Key Vault has `purge_protection_enabled = true`. If you destroy the environment, the Key Vault enters a soft-deleted state and cannot be immediately recreated with the same name. On the next `terraform apply` the Key Vault creation will fail.
-
-**Recovery steps after destroy:**
-
-1. Recover the soft-deleted Key Vault:
-
-   ```bash
-   az keyvault recover --name leiftdpakv
-   ```
-
-2. Import the recovered Key Vault into Terraform state:
-
-   ```bash
-   terraform import azurerm_key_vault.kv \
-     /subscriptions/<subscription_id>/resourceGroups/arg/providers/Microsoft.KeyVault/vaults/leiftdpakv
-   ```
-
-3. Re-run apply:
-
-   ```bash
-   terraform apply -auto-approve
-   ```
-
-### RBAC propagation delay
-
-After storage role assignments are created, a `time_sleep` resource introduces a delay before the Data Lake paths are created. This avoids 403 errors caused by Azure RBAC not yet propagating. If you see 403 errors on paths, re-run `terraform apply`.
-
-## State
-
-State is stored locally at `terraform/terraform.tfstate`. Do not commit this file — it may contain sensitive values. For team use, migrate to a remote backend (an `azurerm` backend block is the natural choice given the existing infrastructure).
+> `scripts/` holds thin `terraform_*.sh` wrappers and is not required — use the
+> `terraform` commands above directly.

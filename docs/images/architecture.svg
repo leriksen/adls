@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 760" font-family="'JetBrains Mono','SFMono-Regular',Consolas,ui-monospace,monospace">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="0%" r="120%">
+      <stop offset="0%" stop-color="#0b1830"/>
+      <stop offset="55%" stop-color="#060b18"/>
+      <stop offset="100%" stop-color="#03060e"/>
+    </radialGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0e2036" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#081426" stop-opacity="0.92"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="2.4" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#123" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1240" height="760" fill="url(#bg)"/>
+  <rect width="1240" height="760" fill="url(#grid)" opacity="0.5"/>
+
+  <!-- title bar -->
+  <g filter="url(#glow)">
+    <line x1="40" y1="66" x2="1200" y2="66" stroke="#00e5ff" stroke-width="1.4" opacity="0.7"/>
+    <text x="40" y="48" fill="#00e5ff" font-size="26" letter-spacing="3">ADLS&#160;GEN2&#160;//&#160;DATA&#160;PLATFORM</text>
+    <text x="1200" y="48" fill="#ff2bd6" font-size="16" text-anchor="end" letter-spacing="2">workspace: adls-dev</text>
+  </g>
+  <text x="40" y="88" fill="#5b7fb0" font-size="13" letter-spacing="1">resource group &#8226; adlsarg &#8226; australiasoutheast &#8226; StorageV2 / HNS &#8226; OAuth-only, no shared keys</text>
+
+  <!-- RG frame -->
+  <g stroke="#1c3b63" stroke-width="1.2" fill="none">
+    <path d="M40 110 H1200 V712 H40 Z"/>
+    <path d="M40 128 L58 110 M1200 128 L1182 110 M40 694 L58 712 M1200 694 L1182 712" stroke="#00e5ff" stroke-width="2"/>
+  </g>
+
+  <!-- ============ SA 01 column ============ -->
+  <g>
+    <rect x="70" y="140" width="520" height="366" rx="10" fill="url(#panel)" stroke="#00e5ff" stroke-width="1.6" filter="url(#glow)"/>
+    <text x="90" y="172" fill="#00e5ff" font-size="19" letter-spacing="1">adlsargdl01</text>
+    <text x="570" y="172" fill="#7dff5a" font-size="12" text-anchor="end" letter-spacing="1">SFTP&#160;ENABLED</text>
+    <text x="90" y="192" fill="#5b7fb0" font-size="12">UMI tftest-umi-01 &#8226; source of blob events</text>
+
+    <!-- filesystems -->
+    <text x="90" y="224" fill="#8fb4e0" font-size="12" letter-spacing="1">FILESYSTEMS</text>
+    <g font-size="12.5" fill="#cfe6ff">
+      <rect x="90" y="232" width="112" height="30" rx="5" fill="#0c2b46" stroke="#2f6d9e"/><text x="146" y="252" text-anchor="middle">landing</text>
+      <rect x="212" y="232" width="112" height="30" rx="5" fill="#0c2b46" stroke="#2f6d9e"/><text x="268" y="252" text-anchor="middle">reference</text>
+      <rect x="334" y="232" width="112" height="30" rx="5" fill="#0c2b46" stroke="#2f6d9e"/><text x="390" y="252" text-anchor="middle">staging</text>
+      <rect x="456" y="232" width="114" height="30" rx="5" fill="#2a1030" stroke="#a3379a"/><text x="513" y="252" text-anchor="middle" fill="#ffbef6">deadletter</text>
+    </g>
+
+    <!-- paths -->
+    <text x="90" y="292" fill="#8fb4e0" font-size="12" letter-spacing="1">PATHS (POSIX ACL)</text>
+    <g font-size="12" fill="#bfe9ff">
+      <rect x="90" y="300" width="480" height="30" rx="5" fill="#08283f" stroke="#245a86"/>
+      <text x="104" y="320">landing / dev01 / inbound / sterling &#8592; SFTP home</text>
+    </g>
+
+    <!-- queues -->
+    <text x="90" y="360" fill="#8fb4e0" font-size="12" letter-spacing="1">QUEUES</text>
+    <g font-size="12.5">
+      <rect x="90" y="368" width="220" height="30" rx="5" fill="#10233a" stroke="#00e5ff"/><text x="200" y="388" text-anchor="middle" fill="#9fe8ff">raw-events</text>
+      <rect x="322" y="368" width="220" height="30" rx="5" fill="#2a1030" stroke="#a3379a"/><text x="432" y="388" text-anchor="middle" fill="#ffbef6">deadletter</text>
+    </g>
+
+    <!-- sftp users -->
+    <text x="90" y="430" fill="#8fb4e0" font-size="12" letter-spacing="1">SFTP LOCAL USERS</text>
+    <g font-size="12.5">
+      <rect x="90" y="438" width="220" height="46" rx="5" fill="#0a2718" stroke="#7dff5a"/>
+      <text x="104" y="457" fill="#c7ffb0">sftpuser0 &#8226; push</text>
+      <text x="104" y="475" fill="#6f9e78" font-size="11">create/write + ACL</text>
+      <rect x="322" y="438" width="220" height="46" rx="5" fill="#0a2718" stroke="#7dff5a"/>
+      <text x="336" y="457" fill="#c7ffb0">sftpuser1 &#8226; pull</text>
+      <text x="336" y="475" fill="#6f9e78" font-size="11">read/list via ACL only</text>
+    </g>
+  </g>
+
+  <!-- ============ SA 02 column ============ -->
+  <g>
+    <rect x="662" y="140" width="500" height="220" rx="10" fill="url(#panel)" stroke="#00e5ff" stroke-width="1.6" filter="url(#glow)"/>
+    <text x="682" y="172" fill="#00e5ff" font-size="19" letter-spacing="1">adlsargdl02</text>
+    <text x="1142" y="172" fill="#ffb020" font-size="12" text-anchor="end" letter-spacing="1">BACKUP&#160;TARGET</text>
+    <text x="682" y="192" fill="#5b7fb0" font-size="12">UMI tftest-umi-02 &#8226; curated tier</text>
+
+    <text x="682" y="224" fill="#8fb4e0" font-size="12" letter-spacing="1">FILESYSTEMS</text>
+    <g font-size="12.5" fill="#cfe6ff">
+      <rect x="682" y="232" width="140" height="30" rx="5" fill="#0c2b46" stroke="#2f6d9e"/><text x="752" y="252" text-anchor="middle">silver</text>
+      <rect x="832" y="232" width="140" height="30" rx="5" fill="#0c2b46" stroke="#2f6d9e"/><text x="902" y="252" text-anchor="middle">gold</text>
+      <rect x="982" y="232" width="160" height="30" rx="5" fill="#2a1030" stroke="#a3379a"/><text x="1062" y="252" text-anchor="middle" fill="#ffbef6">deadletter</text>
+    </g>
+    <text x="682" y="296" fill="#8fb4e0" font-size="12" letter-spacing="1">QUEUES</text>
+    <g font-size="12.5">
+      <rect x="682" y="304" width="220" height="30" rx="5" fill="#10233a" stroke="#00e5ff"/><text x="792" y="324" text-anchor="middle" fill="#9fe8ff">curated-events</text>
+      <rect x="922" y="304" width="220" height="30" rx="5" fill="#2a1030" stroke="#a3379a"/><text x="1032" y="324" text-anchor="middle" fill="#ffbef6">deadletter</text>
+    </g>
+  </g>
+
+  <!-- ============ Event Grid ============ -->
+  <g>
+    <rect x="662" y="386" width="240" height="120" rx="10" fill="url(#panel)" stroke="#ff2bd6" stroke-width="1.6" filter="url(#glow)"/>
+    <text x="682" y="416" fill="#ff2bd6" font-size="17" letter-spacing="1">EVENT GRID</text>
+    <text x="682" y="438" fill="#e6a7dd" font-size="11.5">system topic (per SA)</text>
+    <text x="682" y="456" fill="#e6a7dd" font-size="11.5">BlobCreated &#8594; queue</text>
+    <text x="682" y="474" fill="#8fb4e0" font-size="11">subject + advanced filters</text>
+    <text x="682" y="492" fill="#8fb4e0" font-size="11">dead-letter &#8594; deadletter fs</text>
+  </g>
+
+  <!-- ============ Backup ============ -->
+  <g>
+    <rect x="922" y="386" width="240" height="120" rx="10" fill="url(#panel)" stroke="#ffb020" stroke-width="1.6" filter="url(#glow)"/>
+    <text x="942" y="416" fill="#ffb020" font-size="17" letter-spacing="1">BACKUP VAULT</text>
+    <text x="942" y="438" fill="#ffd99a" font-size="11.5">adlsargbv &#8226; VaultStore/LRS</text>
+    <text x="942" y="456" fill="#ffd99a" font-size="11.5">adlsBlobServices policy</text>
+    <text x="942" y="474" fill="#8fb4e0" font-size="11">daily &#8226; P30D (P90D prd)</text>
+    <text x="942" y="492" fill="#8fb4e0" font-size="11">soft-delete: prd only</text>
+  </g>
+
+  <!-- ============ Automation ============ -->
+  <g>
+    <rect x="70" y="540" width="520" height="150" rx="10" fill="url(#panel)" stroke="#7dff5a" stroke-width="1.6" filter="url(#glow)"/>
+    <text x="90" y="570" fill="#7dff5a" font-size="17" letter-spacing="1">AUTOMATION</text>
+    <text x="470" y="570" fill="#6f9e78" font-size="11" text-anchor="end">lower envs only</text>
+    <text x="90" y="594" fill="#c7ffb0" font-size="12">adlsargaa &#8226; system-assigned identity</text>
+    <text x="90" y="614" fill="#c7ffb0" font-size="12">runbook: &lt;sa&gt;_sftp_toggle (PowerShell)</text>
+    <text x="90" y="634" fill="#8fb4e0" font-size="11.5">toggles SFTP on the storage account on demand</text>
+    <text x="90" y="662" fill="#5b7fb0" font-size="11">Storage Account Contributor on the target SA</text>
+  </g>
+
+  <!-- ============ Context / RBAC ============ -->
+  <g>
+    <rect x="662" y="540" width="500" height="150" rx="10" fill="url(#panel)" stroke="#3a6ea5" stroke-width="1.4"/>
+    <text x="682" y="570" fill="#8fb4e0" font-size="15" letter-spacing="1">CONTEXT &amp; RBAC</text>
+    <text x="682" y="594" fill="#bcd6f2" font-size="11.5">context/{globals, environment, subscription} &#8594; in-tree</text>
+    <text x="682" y="613" fill="#bcd6f2" font-size="11.5">per-env: soft-delete &#8226; automation &#8226; retention &#8226; tags</text>
+    <text x="682" y="636" fill="#8fb4e0" font-size="11.5">role assignments: Blob Data Owner (TF SP), Queue</text>
+    <text x="682" y="653" fill="#8fb4e0" font-size="11.5">Sender (EG id), Backup Contributor (vault id), + SP grants</text>
+    <text x="682" y="676" fill="#5b7fb0" font-size="11">time_sleep.rbac_wait gates path creation on RBAC propagation</text>
+  </g>
+
+  <!-- connectors -->
+  <g stroke-width="2" fill="none" opacity="0.9">
+    <path d="M330 398 C 330 470, 620 300, 662 320" stroke="#00e5ff" filter="url(#glow)"/>
+    <path d="M902 320 C 940 320, 940 386, 902 400" stroke="#ff2bd6" filter="url(#glow)"/>
+    <path d="M1062 262 C 1120 300, 1120 360, 1062 386" stroke="#ffb020" filter="url(#glow)"/>
+    <path d="M330 506 C 330 524, 330 524, 330 540" stroke="#7dff5a" filter="url(#glow)"/>
+  </g>
+
+  <text x="40" y="740" fill="#33507a" font-size="11" letter-spacing="1">HCP Terraform remote backend &#8226; org leif-lab3 &#8226; modules: localterraform.com/leif-lab3/terraform-azurerm-*</text>
+</svg>
