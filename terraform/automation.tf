@@ -1,5 +1,5 @@
 locals {
-  automation_enabled = contains(["dev", "tst"], var.environment)
+  automation_enabled = module.environment.automation_enabled
   sftp_automation_map = local.automation_enabled ? {
     for k, v in local.storage_map : k => v if try(v.sftp_enabled, false)
   } : {}

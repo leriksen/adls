@@ -1,8 +1,4 @@
 locals {
-  # Object ID of the current user (Leif).
-  # Used in RBAC role assignments in my_access.tf.
-  me = "00e67771-2882-40d1-a0c4-899f624ea97d"
-
   # ---------------------------------------------------------------------------
   # storage_map: var.storage list → map keyed by sequence_no (as string)
   #
@@ -100,8 +96,8 @@ locals {
   #         roles are assigned (see role assignments in sa.tf):
   #           "queue" → Storage Queue Data Message Sender granted to the Event Grid
   #                     system topic identity, so EG can deliver BlobCreated events
-  #           "deadletter" → Storage Queue Data Reader granted to the current user (local.me)
-  #                         for manual inspection of failed/unprocessed messages
+  #           "deadletter" → Storage Queue Data Reader granted for manual
+  #                         inspection of failed/unprocessed messages
   #
   # Output: map keyed by "sa_key::queue_name" to avoid collisions across SAs
   #   {

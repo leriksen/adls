@@ -21,6 +21,10 @@ module "backup_vault" {
   datastore_type = "VaultStore"
   redundancy     = "LocallyRedundant"
 
+  # Per-environment policy (see modules/context/environment): off in lower envs
+  # so deleted backup instances don't pin the policy/vault; on in production.
+  soft_delete_enabled = module.environment.backup_soft_delete_enabled
+
   identity = {
     type = "SystemAssigned"
   }
@@ -51,7 +55,7 @@ module "backup_policy" {
   datasource_type = "adlsBlobServices"
 
   backup_repeating_time_intervals  = ["R/2024-01-01T02:00:00+00:00/P1D"]
-  vault_default_retention_duration = "P30D"
+  vault_default_retention_duration = module.environment.backup_retention_duration
 }
 
 # ---------------------------------------------------------------------------
