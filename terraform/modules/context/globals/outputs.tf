@@ -18,12 +18,13 @@ output "location" {
   value = "australiasoutheast"
 }
 
+# Entra object IDs referenced by ADLS path ACLs (see the adls_paths output).
 output "platform_group_object_id" {
-  value = local.platform_group_object_id
+  value = "00e67771-2882-40d1-a0c4-899f624ea97d"
 }
 
 output "depths_group_object_id" {
-  value = local.depths_group_object_id
+  value = "0c5fa7ec-9422-4e96-b2e1-a06f85ab3029"
 }
 
 output "adls_filesystems" {
@@ -44,7 +45,7 @@ output "adls_paths" {
           acl = [
             {
               scope       = "access",
-              id          = local.platform_group_object_id,
+              id          = "00e67771-2882-40d1-a0c4-899f624ea97d",
               type        = "group",
               permissions = "rwx",
             },
@@ -55,7 +56,7 @@ output "adls_paths" {
           acl = [
             {
               scope       = "access",
-              id          = local.platform_group_object_id,
+              id          = "00e67771-2882-40d1-a0c4-899f624ea97d",
               type        = "group",
               permissions = "rwx",
             },
@@ -66,7 +67,7 @@ output "adls_paths" {
           acl = [
             {
               scope       = "access",
-              id          = local.platform_group_object_id,
+              id          = "00e67771-2882-40d1-a0c4-899f624ea97d",
               type        = "group",
               permissions = "rwx",
             },
@@ -81,7 +82,7 @@ output "adls_paths" {
           acl = [
             {
               scope       = "access",
-              id          = local.platform_group_object_id,
+              id          = "00e67771-2882-40d1-a0c4-899f624ea97d",
               type        = "group",
               permissions = "rwx",
             }
@@ -92,7 +93,7 @@ output "adls_paths" {
           acl = [
             {
               scope       = "access",
-              id          = local.platform_group_object_id,
+              id          = "00e67771-2882-40d1-a0c4-899f624ea97d",
               type        = "group",
               permissions = "rwx",
             }
@@ -103,7 +104,7 @@ output "adls_paths" {
           acl = [
             {
               scope       = "access",
-              id          = local.platform_group_object_id,
+              id          = "00e67771-2882-40d1-a0c4-899f624ea97d",
               type        = "group",
               permissions = "rwx",
             }
@@ -114,7 +115,7 @@ output "adls_paths" {
           acl = [
             {
               scope       = "access",
-              id          = local.depths_group_object_id,
+              id          = "0c5fa7ec-9422-4e96-b2e1-a06f85ab3029",
               type        = "group",
               permissions = "rwx",
             }

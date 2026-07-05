@@ -48,26 +48,136 @@ checks.
 
 ## What gets deployed
 
-Names are derived: the resource group is `${project}arg` (→ `adlsarg`), storage
-accounts are `${rg}dl${sequence_no}` (→ `adlsargdl01`, `adlsargdl02`), identities
-`tftest-umi-${sequence_no}`, and the backup vault `${rg}bv`.
+The deployment is **data-driven**: the storage account is the unit, and the root
+config fans every resource out over `var.storage` with `for_each`, so there is no
+per-account code. Names are derived rather than written — the resource group is
+`<project>arg`, each storage account `<rg>dl<sequence_no>`, its identity
+`tftest-umi-<sequence_no>`, and the backup vault `<rg>bv`.
 
-| Area | Resources |
-|------|-----------|
-| **Resource group** | `adlsarg` (australiasoutheast) + Reader role assignments for the ADLS reader/writer SPs |
-| **Storage accounts** | `adlsargdl01` (SFTP enabled) and `adlsargdl02` — StorageV2, HNS/ADLS Gen2, LRS, `shared_access_key_enabled = false`, `default_to_oauth_authentication = true`, each with a user-assigned identity |
-| **Filesystems — dl01** | `landing`, `reference`, `staging`, `deadletter` |
-| **Filesystems — dl02** | `silver`, `gold`, `deadletter` |
-| **Paths (dl01)** | `dev01`, `dev01/inbound`, `dev01/inbound/sterling` with POSIX ACLs (SFTP home) |
-| **Queues** | dl01: `raw-events` + `deadletter`; dl02: `curated-events` + `deadletter` |
-| **SFTP local users (dl01)** | `sftpuser0` (push) and `sftpuser1` (pull) |
-| **Event Grid** | Per-SA system-topic subscription: `BlobCreated` → event queue, with subject/advanced filters and blob dead-lettering |
-| **Automation** | `adlsargaa` automation account + `<sa>_sftp_toggle` PowerShell runbook — **lower environments only** |
-| **Backup** | Data Protection vault `adlsargbv` + `adlsBlobServices` policy + backup instance protecting the non-SFTP account (`adlsargdl02`) |
-| **RBAC** | Blob Data Owner (Terraform SP), Queue Data Message Sender (Event Grid identity), Storage Account Backup Contributor (vault identity), Storage Account Contributor (automation identity), plus optional Snowflake / integration / notification SP grants |
+The **storage account is the hub**, and everything else exists to fill, feed,
+guard or gate it. Around each account: **containers and paths** hold the data;
+**queues and Event Grid** form a blob-event pipeline; **SFTP** provides
+controlled ingress; a **Data Protection vault** backs the account up; an
+**automation runbook** toggles SFTP on and off; and the **context modules**
+supply per-environment values (tags, retention, what's enabled). The
+[architecture diagram](docs/images/architecture.svg) shows the whole shape at
+once; everything lives in the single resource group, whose lifecycle is the
+blast radius for a `destroy`.
 
-A `time_sleep.rbac_wait` gates filesystem/path creation until storage role
-assignments have propagated (avoids 403s on ACL operations).
+Two ideas recur in the detail below, so they're worth stating once:
+
+- **Identity.** Each storage account carries its own **user-assigned** managed
+  identity; the Event Grid topic, the backup vault and the automation account
+  each get a **system-assigned** one. Every role grant is scoped to a single
+  resource and kept least-privilege.
+- **Ordering.** Azure RBAC is eventually consistent, so the apply assigns roles,
+  waits (`time_sleep.rbac_wait`), then does ACL and data-plane work. This is why
+  several resources `depends_on` their role assignments — skip the wait and
+  operations 403 on not-yet-propagated permissions.
+
+### The storage account
+
+The hub: one **HNS-enabled ADLS Gen2** account per `var.storage[]` entry —
+StorageV2, LRS, `shared_access_key_enabled = false` and
+`default_to_oauth_authentication = true`, so the data plane is **OAuth-only, with
+no account keys**. SFTP is switched on per the entry's `sftp_enabled`. Grants made
+*on* the account:
+
+- **Terraform executor SP → Storage Blob Data Owner** — so the apply can set
+  POSIX ACLs on filesystems and paths;
+- optional **Snowflake / SA-integration SP → Storage Blob Data Contributor** —
+  only where their object IDs are set in config;
+- **writer SP → Reader** on account `01`, and **writer + reader SP → Reader** at
+  resource-group scope — management-plane visibility for tooling and the test
+  suite, no data access.
+
+### What the account holds
+
+**Filesystems and paths** (`adls-filesystem`) are the account's containers and
+nested directory paths, each stamped with the POSIX ACLs from config. The module
+`depends_on` the Blob Data Owner grant and the `rbac_wait` so ACLs apply cleanly,
+and it publishes a `container_names` output the backup instance consumes. On
+`destroy` it **recursively deletes directory contents** so non-empty containers
+don't 409. One container, conventionally `deadletter`, is the sink Event Grid
+writes failed deliveries to.
+
+**Queues** (`sa-queue`) come in pairs per account: one or more **event queues**
+and a **deadletter** queue. The event queue is the delivery target for the
+account's Event Grid subscription; the deadletter queue is its paired failure
+sink. Where a `notification_integration_sp` is set, it is granted **Storage Queue
+Data Contributor** on the event queues only, so a downstream consumer can read
+events.
+
+### The blob-event pipeline
+
+Event Grid turns blob writes into queue messages: a `BlobCreated` on a container
+becomes a message on that account's event queue. Terraform enables a
+system-assigned identity on the topic and grants it two roles — **Storage Queue
+Data Message Sender** on the event queue (to enqueue events) and **Storage Blob
+Data Contributor** on the `deadletter` container (to write dead-letters). See
+[Event Grid pipeline](#event-grid-pipeline) for the delivery flow, filters and
+gating.
+
+### SFTP ingress
+
+On SFTP-enabled accounts, `sftp-local-users` creates **local users** homed on a
+container directory (`home_directory`), authenticating with **SSH keys** rather
+than account keys and authorized **purely by POSIX ACL**
+(`allow_acl_authorization`). Their reach is exactly the ACLs on the path they're
+homed at. See [Access model](#access-model-sftp--posix-acl) for the push/pull
+permission model.
+
+### Backup and automation
+
+Both are operational concerns, gated by environment config:
+
+- **Backup** protects the **non-SFTP** account. A Data Protection vault
+  (`<rg>bv`, VaultStore/LRS) with an `adlsBlobServices` policy (daily, retention
+  from the `environment` module) and a backup instance targeting the account's
+  containers. The vault identity is granted **Storage Account Backup
+  Contributor** on the protected account — required before the instance can
+  register the datasource — and the instance reads its container list from the
+  filesystem module's `container_names` output, so it can't run before the
+  containers exist. Soft-delete follows the environment: off in lower envs (so
+  deleted instances don't pin the vault), on in `prd`.
+- **Automation** (lower environments only) is an Automation account (`<rg>aa`)
+  plus a `<sa>_sftp_toggle` PowerShell runbook per SFTP-enabled account. It
+  **flips SFTP on and off on demand** (SFTP is billed while enabled), so its
+  identity is granted **Storage Account Contributor** on each SFTP-enabled
+  account — a management-plane role, since toggling SFTP is a property change,
+  not a data operation.
+
+### Working with `var.storage`
+
+The full schema lives in `terraform/vars.auto.tfvars.json` — that file is the
+source of truth, not this README. What's worth knowing is the **model** it
+encodes:
+
+- **The account is the unit.** `var.storage` is a list, one object per storage
+  account. Adding an account is adding a list entry; the root config fans every
+  resource (identity, filesystems, queues, Event Grid, SFTP, backup) out over
+  that list with `for_each`, so there is no per-account code to touch.
+- **The data describes intent, the modules decide mechanics.** An entry says
+  *what* an account should contain — its containers, the directory paths and
+  their ACLs, the queues, the SFTP users — and the modules translate that into
+  Azure resources. Keep decisions like retry policy or ACL permissions in the
+  data; don't reach for `count`/conditionals in the root.
+
+A few couplings are load-bearing and easy to get wrong, because they cross
+between fields rather than living in one:
+
+- **ACLs reference identities by object ID.** Container/path ACL entries that
+  name a principal use the writer/reader SP IDs declared at the top of the
+  tfvars (`adls_writer_object_id` / `adls_reader_object_id`) — the same IDs the
+  [test suite](#tests) authenticates as. Change the SP, change both places.
+- **Dead-lettering needs a real container.** A queue's `sa_deadletter_container`
+  and Event Grid's dead-letter target must name a container that also appears in
+  `containers` (conventionally `deadletter`), or delivery failures have nowhere
+  to land.
+- **SFTP users must be homed on a path that exists.** A user's `home_directory`
+  has to correspond to a container/path in the same entry, and its reach is
+  whatever the ACLs on that path grant — the account's `sftp_enabled` flag only
+  opens the door.
 
 ---
 
@@ -75,17 +185,21 @@ assignments have propagated (avoids 403s on ACL operations).
 
 ![Event Grid pipeline](docs/images/event-flow.svg)
 
+This section is about the **delivery behaviour**; the topic identity and its
+grants are covered under [The blob-event pipeline](#the-blob-event-pipeline).
+
 Each storage account has an Event Grid **system topic** (discovered at plan time
 via `azapi`). The `eg-subscription` module wires `BlobCreated` events to the
-account's event queue (`raw-events` / `curated-events`) with:
+account's **event queue** with:
 
 - **subject / advanced filters** (e.g. container prefix and file extension),
 - a **retry policy**, and
 - **dead-lettering** to the account's `deadletter` filesystem on delivery failure.
 
-Subscription creation is gated until the system topic's managed identity is
-active (a two-pass discovery in `locals.tf`), and that identity is granted
-**Storage Queue Data Message Sender** on the target queue.
+Subscription creation is **gated on the topic's managed identity being active** —
+a two-pass discovery in `locals.tf`: the first pass enables the identity, the
+second confirms it before the subscription is created. Until the identity is
+confirmed the subscription is skipped rather than failing the run.
 
 ---
 
@@ -93,17 +207,17 @@ active (a two-pass discovery in `locals.tf`), and that identity is granted
 
 ![Access model](docs/images/access-model.svg)
 
-`adlsargdl01` exposes SFTP with two local users homed at
-`landing/dev01/inbound/sterling`, scoped purely by POSIX ACLs:
+Data-plane access is governed **entirely by POSIX ACLs** — there are no account
+keys, and SFTP local users and the DataLake service principals are scoped the
+same way, by the ACLs on the path they touch. A typical push/pull pair:
 
-- **`sftpuser0` (push)** — create/write, and (as POSIX owner of what it creates)
-  delete its own files; cannot delete its home directory or navigate above it.
-- **`sftpuser1` (pull)** — read/list only via the `other r-x` ACL; no
-  upload/mkdir/delete.
+- **push user** — create/write, and (as POSIX owner of what it creates) delete
+  its own files; cannot delete its home directory or navigate above it.
+- **pull user** — read/list only via the `other r-x` ACL; no upload/mkdir/delete.
 
-The same directory tree is exercised by two DataLake service principals (writer
-with `rwx` in `inbound`/`sterling`, reader with read/list only). All of this is
-verified against a live deployment by the [test suite](#tests).
+The same directory tree is reachable by the writer and reader DataLake service
+principals (writer with `rwx` deeper in the path, reader with read/list only).
+All of this is verified against a live deployment by the [test suite](#tests).
 
 ---
 
