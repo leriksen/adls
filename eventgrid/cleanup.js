@@ -29,7 +29,7 @@ const SUBSCRIPTION_ID = process.env.ARM_SUBSCRIPTION_ID;
 const ACCOUNTS = [
   {
     name:        "argdl01",
-    filesystems: ["landing", "reference", "staging", "deadletter"],
+    filesystems: ["ccr-stage01", "reference", "staging", "deadletter"],
   },
   {
     name:        "argdl02",

@@ -304,10 +304,10 @@ behaviour against a **live** environment (it does not mock Azure):
 
 | File | Validates |
 |------|-----------|
-| `test_adls_writer.py` | writer SP allow/deny across the `landing` hierarchy |
+| `test_adls_writer.py` | writer SP allow/deny across the `ccr-stage01` hierarchy |
 | `test_adls_reader.py` | reader SP read/list, and denied writes / cross-container listing |
-| `test_sftp_push.py` | `sftpuser0` upload/create/delete-own, denied rmdir / navigate-up |
-| `test_sftp_pull.py` | `sftpuser1` read/download, denied upload/mkdir/delete |
+| `test_sftp_push.py` | `sftpuser0` (push) upload/create/delete-own in inbound, denied rmdir / navigate-up |
+| `test_sftp_pull.py` | `sftpuser1` (pull) read/download from outbound, denied upload/mkdir/delete |
 
 Fixtures create a per-run scratch dir + seed file and **clean up exactly what
 they create** (in reverse order, via an admin client) so a run leaves no residue.
@@ -329,7 +329,7 @@ env vars — `source terraform/env-dev.sh` first):
 
 ```bash
 cd eventgrid && npm install
-node producer.js   # upload blobs to landing / silver (fires BlobCreated)
+node producer.js   # upload blobs to ccr-stage01 / silver (fires BlobCreated)
 node consumer.js   # poll raw-events / curated-events, then delete the blob
 node cleanup.js    # recursively delete all blob content (run before destroy)
 ```

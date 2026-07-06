@@ -14,7 +14,7 @@ const STORAGE = [
   {
     account: "argdl01",
     containers: [
-      { name: "landing", paths: ["incoming", "processed", "failed", "quarantine"] },
+      { name: "ccr-stage01", paths: ["dev01/inbound", "dev01/outbound"] },
     ],
   },
   {

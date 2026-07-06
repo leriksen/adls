@@ -56,6 +56,13 @@ module "backup_policy" {
 
   backup_repeating_time_intervals  = ["R/2024-01-01T02:00:00+00:00/P1D"]
   vault_default_retention_duration = module.environment.backup_retention_duration
+
+  # Whole-module dependency (not just vault_id). The backup_vault module deletes
+  # the vault via a settings template-deployment that only references the vault
+  # resource, so on destroy it can race the policy deletion and fail with
+  # UserErrorDppBackupVaultNotEmpty. Depending on the whole module forces the
+  # vault teardown to run only AFTER this policy is gone.
+  depends_on = [module.backup_vault]
 }
 
 # ---------------------------------------------------------------------------
@@ -77,5 +84,16 @@ module "backup_instance_adls" {
   # UserErrorIncorrectContainersSelectedForOperation, "0 of 3 containers found").
   storage_account_container_names = module.adls_filesystem[local.backup_sa_key].container_names
 
-  depends_on = [azurerm_role_assignment.backup_vault_sa_contributor]
+  # Destroy ordering — Azure Backup teardown is otherwise not one-shot:
+  #  - module.backup_vault: the vault's settings template-deployment deletes the
+  #    vault, so it must run only after this instance is gone (else
+  #    UserErrorDppBackupVaultNotEmpty).
+  #  - module.sa_queue: Azure Backup puts a CanNotDelete lock on the protected
+  #    storage account; its queues 409 with ScopeLocked until this instance is
+  #    deleted and releases the lock, so they must tear down after the instance.
+  depends_on = [
+    azurerm_role_assignment.backup_vault_sa_contributor,
+    module.backup_vault,
+    module.sa_queue,
+  ]
 }
