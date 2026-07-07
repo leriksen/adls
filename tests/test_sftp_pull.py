@@ -47,6 +47,25 @@ def test_cannot_navigate_up(sftp_pull_client):
     sftp_pull_client.chdir("outbound")
 
 
+# ── DENY: cross into the push user's inbound (directory isolation) ────────────
+# The pull user is homed in outbound and must be confined to it. Reaching the
+# sibling inbound directory by name — listing it, entering it, or reading a file
+# from it — is the containment breach a customer found in the wild.
+
+def test_cannot_list_inbound(sftp_pull_client):
+    assert_sftp_denied(lambda: sftp_pull_client.listdir("../inbound"))
+
+
+def test_cannot_enter_inbound(sftp_pull_client):
+    assert_sftp_denied(lambda: sftp_pull_client.chdir("../inbound"))
+
+
+def test_cannot_read_inbound_file(sftp_pull_client, foreign_inbound_file):
+    assert_sftp_denied(
+        lambda: sftp_pull_client.getfo(f"../inbound/{foreign_inbound_file}", io.BytesIO())
+    )
+
+
 # ── DENY: write ──────────────────────────────────────────────────────────────
 
 def test_cannot_upload_file(sftp_pull_client, sftp_pull_artifacts):

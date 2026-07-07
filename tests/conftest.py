@@ -93,6 +93,30 @@ def writer_artifacts(writer_client, admin_client):
     fs_admin.get_directory_client(scratch).delete_directory()
 
 
+@pytest.fixture(scope="session")
+def foreign_inbound_file(admin_client):
+    """A file in the push user's inbound that the pull user must NOT be able to read.
+
+    Used by the SFTP isolation tests: an SFTP local user homed in outbound must
+    not be able to reach the sibling inbound directory of another user.
+    """
+    fs = admin_client.get_file_system_client(CONTAINER)
+    name = f"foreign-{uuid.uuid4().hex[:8]}.txt"
+    fs.get_file_client(f"{SFTP_PUSH_HOME}/{name}").upload_data(b"inbound-only secret", overwrite=True)
+    yield name
+    fs.get_file_client(f"{SFTP_PUSH_HOME}/{name}").delete_file()
+
+
+@pytest.fixture(scope="session")
+def foreign_outbound_file(admin_client):
+    """A file in the pull user's outbound that the push user must NOT be able to read."""
+    fs = admin_client.get_file_system_client(CONTAINER)
+    name = f"foreign-{uuid.uuid4().hex[:8]}.txt"
+    fs.get_file_client(f"{SFTP_PULL_HOME}/{name}").upload_data(b"outbound-only secret", overwrite=True)
+    yield name
+    fs.get_file_client(f"{SFTP_PULL_HOME}/{name}").delete_file()
+
+
 def assert_denied(fn):
     with pytest.raises(HttpResponseError) as exc_info:
         fn()

@@ -69,6 +69,33 @@ def test_cannot_navigate_up(sftp_push_client):
     assert_sftp_denied(lambda: sftp_push_client.chdir(".."))
 
 
+# ── DENY: cross into the pull user's outbound (directory isolation) ───────────
+# Symmetric to the pull-side breach: the push user is homed in inbound and must
+# not reach the sibling outbound directory. chdir("..") being denied is NOT
+# sufficient containment — the sibling is reachable by name, so assert against
+# it directly. The container-wide Create/Write scope also must not let push
+# write into outbound.
+
+def test_cannot_list_outbound(sftp_push_client):
+    assert_sftp_denied(lambda: sftp_push_client.listdir("../outbound"))
+
+
+def test_cannot_enter_outbound(sftp_push_client):
+    assert_sftp_denied(lambda: sftp_push_client.chdir("../outbound"))
+
+
+def test_cannot_read_outbound_file(sftp_push_client, foreign_outbound_file):
+    assert_sftp_denied(
+        lambda: sftp_push_client.getfo(f"../outbound/{foreign_outbound_file}", io.BytesIO())
+    )
+
+
+def test_cannot_write_outbound(sftp_push_client):
+    assert_sftp_denied(
+        lambda: sftp_push_client.putfo(io.BytesIO(b"x"), "../outbound/push-evil.txt")
+    )
+
+
 # ── ALLOW: delete own files ───────────────────────────────────────────────────
 
 def test_can_delete_own_file(sftp_push_client, sftp_push_artifacts):
