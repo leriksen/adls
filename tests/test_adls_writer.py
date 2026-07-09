@@ -1,5 +1,8 @@
 """
-adls-test-sp-writer permission tests.
+ADLS writer permission tests.
+
+Access is granted to the AAD group ADLS_Write (member SP: adls-writer-sp) via
+named group ACEs; the test authenticates as that member SP.
 
 ACLs:
   ccr-stage01/                 r-x (access + default)

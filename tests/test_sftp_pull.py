@@ -1,20 +1,25 @@
 """
 sftpuser1 (pull) SFTP permission tests.
 
-Models a legacy system that collects processed result files from outbound.
+Models a legacy system that collects processed result files from the outbound
+container.
 
-Home:        ccr-stage01/dev01/outbound
-Permissions: Read on ccr-stage01 container + ACL authorization enabled
-             Read/list access in outbound via POSIX ACL other:r-x only
+Home:        ccr-stage01-outbound/dev01
+Permissions: Read, List on the ccr-stage01-outbound container only. No Write, no
+             Delete. ACL authorization is enabled on the user, but no POSIX ACLs
+             are granted to it — access comes solely from the container
+             permission_scope.
 
-Result files are placed in outbound out-of-band (by the processing system; in
-these tests by the sftp_pull_artifacts fixture) — the pull user cannot write.
+Net effect: the pull user can enumerate the outbound directory to discover
+result files and download them, but cannot write or delete. Result files are
+placed in outbound out-of-band (by the processing system; in these tests by the
+sftp_pull_artifacts fixture).
 """
 import io
 from conftest import assert_sftp_denied
 
 
-# ── ALLOW: list and navigate down ────────────────────────────────────────────
+# ── ALLOW: list / enumerate / read ───────────────────────────────────────────
 
 def test_list_home_dir(sftp_pull_client, sftp_pull_artifacts):
     entries = sftp_pull_client.listdir(".")
@@ -36,15 +41,6 @@ def test_can_download_seed_file(sftp_pull_client, sftp_pull_artifacts):
     buf = io.BytesIO()
     sftp_pull_client.getfo(sftp_pull_artifacts["seed_file"], buf)
     assert buf.getvalue() == b"hello from outbound"
-
-
-# ── DENY: navigate up out of outbound ────────────────────────────────────────
-
-def test_cannot_navigate_up(sftp_pull_client):
-    # chdir(..) is permitted by execute-only ACL on parent; listing is denied
-    sftp_pull_client.chdir("..")
-    assert_sftp_denied(lambda: sftp_pull_client.listdir("."))
-    sftp_pull_client.chdir("outbound")
 
 
 # ── DENY: write ──────────────────────────────────────────────────────────────

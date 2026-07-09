@@ -12,15 +12,23 @@ STORAGE_ACCOUNT = os.environ.get("ADLS_STORAGE_ACCOUNT", "adlsargdl01")
 ACCOUNT_URL     = f"https://{STORAGE_ACCOUNT}.dfs.core.windows.net"
 SFTP_HOST       = f"{STORAGE_ACCOUNT}.blob.core.windows.net"
 
-# The SFTP-enabled ADLS Gen2 filesystem (container) under test.
+# The container exercised by the AAD writer/reader (POSIX ACL) suites.
 CONTAINER       = "ccr-stage01"
 
-# The two SFTP local users are homed in separate directories: the push user
-# drops files into inbound, the pull user collects them from outbound. Paths
-# used over SFTP are relative to the user's home, so prefix with the matching
-# home to get a container-relative path.
-SFTP_PUSH_HOME  = "dev01/inbound"
-SFTP_PULL_HOME  = "dev01/outbound"
+# The two SFTP local users are now isolated in dedicated containers: the push
+# user drops files into the inbound container, the pull user collects them from
+# the outbound container. Each user is homed at <container>/dev01, and their
+# access is granted purely by the container-level SFTP permission_scope (no
+# POSIX ACLs are granted to the SFTP users). Paths used over SFTP are relative
+# to the user's home (dev01), so prefix with SFTP_*_HOME to get a
+# container-relative path for admin (DataLake) cleanup.
+SFTP_INBOUND_CONTAINER  = "ccr-stage01-inbound"
+SFTP_OUTBOUND_CONTAINER = "ccr-stage01-outbound"
+SFTP_PUSH_HOME          = "dev01"
+SFTP_PULL_HOME          = "dev01"
+
+# The writer creates its scratch tree in ccr-stage01/dev01/inbound (unchanged).
+WRITER_HOME     = "dev01/inbound"
 
 
 def _client(client_id, client_secret):
@@ -60,14 +68,17 @@ def admin_client():
 def container_cleanup(admin_client):
     """Per-test cleanup of exactly the artifacts a test creates.
 
-    A test appends ("file"|"dir", container_relative_path) for each artifact it
-    creates. After the test the admin removes exactly those, in reverse creation
+    A test appends ("file"|"dir", container_relative_path[, container]) for each
+    artifact it creates; the container defaults to CONTAINER (ccr-stage01) when
+    omitted. After the test the admin removes exactly those, in reverse creation
     order (children before parents). Cleanup is not swallowed: a failure surfaces.
     """
     created = []
     yield created
-    fs = admin_client.get_file_system_client(CONTAINER)
-    for kind, path in reversed(created):
+    for entry in reversed(created):
+        kind, path = entry[0], entry[1]
+        container = entry[2] if len(entry) > 2 else CONTAINER
+        fs = admin_client.get_file_system_client(container)
         if kind == "file":
             fs.get_file_client(path).delete_file()
         else:
@@ -78,7 +89,7 @@ def container_cleanup(admin_client):
 def writer_artifacts(writer_client, admin_client):
     """Writer creates the scratch dir and seed file in inbound; admin removes exactly those."""
     run_id  = uuid.uuid4().hex[:8]
-    scratch = f"{SFTP_PUSH_HOME}/test-scratch-{run_id}"
+    scratch = f"{WRITER_HOME}/test-scratch-{run_id}"
     seed    = f"{scratch}/seed.txt"
 
     fs_writer = writer_client.get_file_system_client(CONTAINER)
@@ -138,7 +149,7 @@ def sftp_pull_client():
 
 @pytest.fixture(scope="session")
 def sftp_push_artifacts(sftp_push_client, admin_client):
-    """Push user creates scratch dir and seed file in inbound via SFTP; admin removes exactly those."""
+    """Push user creates scratch dir and seed file in the inbound container via SFTP; admin removes exactly those."""
     run_id  = uuid.uuid4().hex[:8]
     scratch = f"test-sftp-{run_id}"
     seed    = f"{scratch}/seed.txt"
@@ -150,25 +161,25 @@ def sftp_push_artifacts(sftp_push_client, admin_client):
     yield {"scratch_dir": scratch, "seed_file": seed}
 
     # Clean up exactly what this fixture created, in reverse order (via DataLake).
-    fs = admin_client.get_file_system_client(CONTAINER)
+    fs = admin_client.get_file_system_client(SFTP_INBOUND_CONTAINER)
     fs.get_file_client(f"{SFTP_PUSH_HOME}/{seed}").delete_file()
     fs.get_directory_client(f"{SFTP_PUSH_HOME}/{scratch}").delete_directory()
 
 
 @pytest.fixture(scope="session")
 def sftp_pull_artifacts(admin_client):
-    """Admin seeds a scratch dir and file in outbound for the pull user to collect.
+    """Admin seeds a scratch dir and file in the outbound container for the pull user to collect.
 
     The pull user only reads from outbound and can't write, so the files it
     pulls are placed there out-of-band (here by the admin; in production by the
-    process that promotes files from inbound to outbound). Admin removes exactly
-    what it created, in reverse order.
+    process that promotes files from the inbound to the outbound container).
+    Admin removes exactly what it created, in reverse order.
     """
     run_id  = uuid.uuid4().hex[:8]
     scratch = f"test-pull-{run_id}"
     seed    = f"{scratch}/seed.txt"
 
-    fs = admin_client.get_file_system_client(CONTAINER)
+    fs = admin_client.get_file_system_client(SFTP_OUTBOUND_CONTAINER)
     fs.get_directory_client(f"{SFTP_PULL_HOME}/{scratch}").create_directory()
     fs.get_file_client(f"{SFTP_PULL_HOME}/{seed}").upload_data(b"hello from outbound", overwrite=True)
 

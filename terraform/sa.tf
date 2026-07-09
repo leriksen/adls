@@ -91,19 +91,6 @@ resource "azurerm_role_assignment" "blob_owner" {
 }
 
 # ---------------------------------------------------------------------------
-# RBAC: ADLS writer SP → Reader on storage account 01 (management plane only)
-# ---------------------------------------------------------------------------
-resource "azurerm_role_assignment" "adls_writer_sa_reader" {
-  for_each = var.adls_writer_object_id != null ? {
-    for k, v in local.storage_map : k => v if k == "01"
-  } : {}
-
-  principal_id         = var.adls_writer_object_id
-  role_definition_name = "Reader"
-  scope                = module.sa[each.key].id
-}
-
-# ---------------------------------------------------------------------------
 # Private endpoint connection — approve
 # ---------------------------------------------------------------------------
 module "pep_approve" {

@@ -1,5 +1,8 @@
 """
-adls-test-sp-reader permission tests.
+ADLS reader permission tests.
+
+Access is granted to the AAD group ADLS_Reader (member SP: adls-reader-sp) via
+named group ACEs; the test authenticates as that member SP.
 
 Runs after test_adls_writer.py — writer_artifacts must already exist.
 

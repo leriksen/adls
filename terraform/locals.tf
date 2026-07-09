@@ -8,8 +8,8 @@ locals {
   # Used by:
   #   - azurerm_storage_account.sa          (for_each — one SA per entry)
   #   - azurerm_role_assignment.sp_blob_contributor / sp_queue_contributor
-  #   - azurerm_role_assignment.me_blob_owner / me_queue_contributor
-  #   - time_sleep.rbac_wait (via me_blob_owner dependency)
+  #   - azurerm_role_assignment.blob_owner (Storage Blob Data Owner)
+  #   - time_sleep.rbac_wait (via blob_owner dependency)
   # ---------------------------------------------------------------------------
   storage_map = { for sa in var.storage : sa.sequence_no => sa }
 
@@ -110,7 +110,6 @@ locals {
   # Used by:
   #   - azurerm_storage_queue.queue             (for_each — creates ALL queues)
   #   - azurerm_role_assignment.eg_queue_sender  (filtered to type == "queue"      — EG sender role)
-  #   - azurerm_role_assignment.me_dlq_reader    (filtered to type == "deadletter" — reader role)
   # ---------------------------------------------------------------------------
   queue_map = {
     for pair in flatten([
@@ -239,13 +238,6 @@ locals {
   # ---------------------------------------------------------------------------
   event_queues = { for k, v in local.queue_map : k => v if v.queue_type == "queue" && contains(keys(local.sa_with_managed_identity), v.sa_key) }
 
-  # ---------------------------------------------------------------------------
-  # deadletter_queues: queue_map filtered to queues of type "deadletter"
-  #
-  # Used by:
-  #   - azurerm_role_assignment.me_dlq_reader (current user → Queue Data Reader)
-  # ---------------------------------------------------------------------------
-  deadletter_queues = { for k, v in local.queue_map : k => v if v.queue_type == "deadletter" }
 
 
   # ---------------------------------------------------------------------------
