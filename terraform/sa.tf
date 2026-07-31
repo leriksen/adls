@@ -3,7 +3,7 @@
 # ---------------------------------------------------------------------------
 module "sa" {
   source   = "localterraform.com/leif-lab3/terraform-azurerm-storage-account/azurerm"
-  version  = "0.1.0"
+  version  = "0.8.0"
   for_each = local.storage_map
 
   resource_group_name = azurerm_resource_group.arg.name
